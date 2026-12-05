@@ -1,3 +1,5 @@
+import { MAX_AUDIO_BYTES, R2_AUDIO_PATH, audioTypes } from '../lib/r2Audio.js';
+
 // Migration-only Supabase client. No service-role keys in browser code.
 const url = (import.meta.env.VITE_SUPABASE_URL || '').replace(/\/$/, '');
 const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || '';
@@ -158,6 +160,9 @@ export async function getTeamPlaylists(accessToken, teamId = getSelectedTeamId()
 }
 export async function createPrivateAudioUrl(storagePath, accessToken, expiresIn = 3600) {
   if (!storagePath) throw new Error('Song has no storage path');
+  if (R2_AUDIO_PATH.test(storagePath)) {
+    return (await r2AudioRequest(accessToken, { action: 'read', path: storagePath, expiresIn })).url;
+  }
   const encodedPath = storagePath.split('/').map(encodeURIComponent).join('/');
   const result = await request(`/storage/v1/object/sign/${AUDIO_BUCKET}/${encodedPath}`, accessToken, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -206,9 +211,31 @@ export async function deleteTeamPlaylist(accessToken, id) {
 }
 
 // The project may impose a lower global limit than this bucket.
-export const MAX_MP3_BYTES = 50 * 1024 * 1024;
-export const SUPPORTED_AUDIO = { mp3: 'audio/mpeg', m4a: 'audio/mp4', mp4: 'video/mp4', wav: 'audio/wav', ogg: 'audio/ogg' };
+export const MAX_MP3_BYTES = MAX_AUDIO_BYTES;
+export const SUPPORTED_AUDIO = audioTypes;
 const TUS_CHUNK_BYTES = 6 * 1024 * 1024;
+const useR2Uploads = import.meta.env.VITE_R2_AUDIO_UPLOADS === 'true';
+
+async function r2AudioRequest(token, body) {
+  const response = await fetch('/api/r2-audio', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const result = await response.json().catch(() => null);
+  if (!response.ok || !result) throw new Error(result?.error || 'R2 audio storage is unavailable.');
+  return result;
+}
+
+async function uploadToR2(file, path, contentType) {
+  const token = await getFreshPreviewToken();
+  const { url: uploadUrl } = await r2AudioRequest(token, { action: 'upload', path, size: file.size });
+  const response = await fetch(uploadUrl, {
+    method: 'PUT', headers: { 'Content-Type': contentType, 'If-None-Match': '*' }, body: file,
+  });
+  if (!response.ok && response.status !== 412) throw new Error('R2 rejected the audio upload.');
+  await r2AudioRequest(token, { action: 'finish', path, size: file.size });
+}
 
 // Use native TUS 1.0 for larger files. Each chunk can be retried by reading
 // the server's authoritative Upload-Offset rather than repeating bytes.
@@ -276,7 +303,8 @@ async function uploadResumableMp3(file, storagePath, contentType) {
  * Uses ordinary upload for <= 6 MiB and TUS for larger recordings.
  */
 export async function uploadTeamMp3(accessToken, file, metadata = {}) {
-  if (!getSelectedTeamId()) throw new Error('Supabase team ID missing');
+  const teamId = getSelectedTeamId();
+  if (!teamId) throw new Error('Supabase team ID missing');
   if (!file || file.size < 1 || file.size > MAX_MP3_BYTES) {
     throw new Error('Select an audio file smaller than 50 MB (your Supabase plan may set a lower limit).');
   }
@@ -284,9 +312,9 @@ export async function uploadTeamMp3(accessToken, file, metadata = {}) {
   const contentType = SUPPORTED_AUDIO[extension];
   if (!contentType) throw new Error('Supported formats: MP3, M4A, MP4, WAV, OGG.');
   const legacyId = crypto.randomUUID();
-  const storagePath = `${getSelectedTeamId()}/${legacyId}.${extension}`;
+  const storagePath = `${teamId}/${useR2Uploads ? 'r2/' : ''}${legacyId}.${extension}`;
   const payload = {
-    team_id: getSelectedTeamId(), scope: 'team', legacy_id: legacyId,
+    team_id: teamId, scope: 'team', legacy_id: legacyId,
     title: (metadata.title?.trim() || file.name.replace(/\.[^.]+$/i, '')).slice(0, 250),
     artist: (metadata.artist?.trim() || 'Unknown').slice(0, 250), source: 'local', storage_path: storagePath,
     duration: Math.max(0, Math.round(metadata.duration || 0)),
@@ -304,7 +332,9 @@ export async function uploadTeamMp3(accessToken, file, metadata = {}) {
     throw new Error('Unable to create the song database entry.');
   }
   try {
-    if (file.size > TUS_CHUNK_BYTES) {
+    if (useR2Uploads) {
+      await uploadToR2(file, storagePath, contentType);
+    } else if (file.size > TUS_CHUNK_BYTES) {
       await uploadResumableMp3(file, storagePath, contentType);
     } else {
       const encodedPath = storagePath.split('/').map(encodeURIComponent).join('/');
@@ -328,7 +358,8 @@ export async function uploadTeamMp3(accessToken, file, metadata = {}) {
   }
   const audioUrlExpiresAt = Date.now() + 59 * 60_000;
   const file_url = await createPrivateAudioUrl(storagePath, await getFreshPreviewToken(), 3600).catch(() => '');
-  return { ...created[0], file_url, audioUrlExpiresAt: file_url ? audioUrlExpiresAt : 0 };
+  return { ...created[0], ...(useR2Uploads ? { r2_audio_ready: true } : {}),
+    file_url, audioUrlExpiresAt: file_url ? audioUrlExpiresAt : 0 };
 }
 
 export async function getSharedTeamSongs() {
@@ -397,14 +428,19 @@ export async function getFreshPreviewToken() {
  * playable library entry pointing to a missing object.
  */
 export async function deleteTeamSong(id) {
-  if (!getSelectedTeamId() || !id) throw new Error('Missing team or song ID');
+  const teamId = getSelectedTeamId();
+  if (!teamId || !id) throw new Error('Missing team or song ID');
   const token = await getFreshPreviewToken();
   const query = new URLSearchParams({
     id: `eq.${id}`,
-    team_id: `eq.${getSelectedTeamId()}`,
+    team_id: `eq.${teamId}`,
     scope: 'eq.team',
     select: 'id,storage_path',
   });
+  const [song] = await request(`/rest/v1/songs?${query}`, token);
+  if (R2_AUDIO_PATH.test(song?.storage_path ?? '')) {
+    return r2AudioRequest(token, { action: 'delete', path: song.storage_path });
+  }
   const deleted = await request(`/rest/v1/songs?${query}`, token, {
     method: 'DELETE',
     headers: { Prefer: 'return=representation' },
@@ -415,7 +451,7 @@ export async function deleteTeamSong(id) {
   const path = deleted[0].storage_path;
   let cleanupError = null;
   if (path) {
-    if (!path.startsWith(`${getSelectedTeamId()}/`)) {
+    if (!path.startsWith(`${teamId}/`)) {
       cleanupError = 'Unexpected audio path; manual Storage cleanup is needed.';
     } else {
       try {
