@@ -15,7 +15,10 @@ export default async function handler(req, res) {
   if (!match || !['read', 'upload', 'finish', 'delete'].includes(action)) {
     return res.status(400).json({ error: 'Invalid audio request.' });
   }
-  const [, teamId, legacyId, extension] = match;
+  const [, teamId, migrated, objectId, extension] = match;
+  if (migrated && (action === 'upload' || action === 'finish')) {
+    return res.status(400).json({ error: 'Migrated audio only supports playback and removal.' });
+  }
   const { R2_ACCOUNT_ID, R2_BUCKET_NAME, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY,
     VITE_SUPABASE_URL, VITE_SUPABASE_PUBLISHABLE_KEY, SUPABASE_SERVICE_ROLE_KEY } = process.env;
   if (![R2_ACCOUNT_ID, R2_BUCKET_NAME, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY,
@@ -43,7 +46,8 @@ export default async function handler(req, res) {
   });
   const songQuery = new URLSearchParams({
     select: 'id,r2_audio_ready', team_id: `eq.${teamId}`, scope: 'eq.team',
-    storage_path: `eq.${path}`, legacy_id: `eq.${legacyId}`,
+    storage_path: `eq.${path}`,
+    [migrated ? 'id' : 'legacy_id']: `eq.${objectId}`,
   });
   const songRoute = `/rest/v1/songs?${songQuery}`;
 
