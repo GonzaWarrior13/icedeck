@@ -1,6 +1,6 @@
 {
-  "name": "DropDeck — Hockey Game Music Controller",
-  "short_name": "DropDeck",
+  "name": "DropBeats — Hockey Game Music Controller",
+  "short_name": "DropBeats",
   "description": "Game-day DJ controller with setlists and goal horn",
   "start_url": "/",
   "display": "standalone",
@@ -8,9 +8,9 @@
   "theme_color": "#121212",
   "icons": [
     {
-      "src": "/dropdeck-icon.png",
-      "type": "image/png",
-      "sizes": "64x64",
+      "src": "/dropbeats-logo.svg",
+      "type": "image/svg+xml",
+      "sizes": "any",
       "purpose": "any"
     }
   ]

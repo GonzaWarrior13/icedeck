@@ -301,7 +301,7 @@ function OriginalInterface() {
   }
 
   return <MemoryRouter initialEntries={['/']}>
-    <Suspense fallback={<div className="p-6">Loading RinkBeats…</div>}>
+    <Suspense fallback={<div className="p-6">Loading DropBeats…</div>}>
       <Routes>
         <Route element={<DjLayout teamName={activeTeam?.name} teamRole={teamRole} onSwitchTeam={leaveTeam} />}>
           <Route path="/" element={<SupabaseHome canEdit={canEdit}/>}/>
