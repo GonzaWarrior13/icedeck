@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ClipboardCheck, Volume2 } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { ClipboardCheck, Target, TriangleAlert, Volume2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { playlistsQueryOptions, songsQueryOptions } from '@/hooks/useDjData';
@@ -100,6 +101,23 @@ export default function GameDayCheck() {
       <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto" onKeyDown={event => event.stopPropagation()}>
         <DialogTitle className="pr-10">Game Day Check</DialogTitle>
         <DialogDescription>Check your music and speakers before warmups.</DialogDescription>
+        {!dj.goalSetlistId && (
+          <section className="space-y-3 rounded-lg border border-amber-500/50 bg-amber-500/10 p-4">
+            <div role="alert" className="flex items-start gap-3">
+              <TriangleAlert aria-hidden="true" className="mt-0.5 size-6 shrink-0 text-amber-500" />
+              <div className="space-y-1">
+                <h3 className="text-lg font-semibold">No goal setlist selected</h3>
+                <p className="text-sm">Only the goal horn will play when you press Goal.</p>
+                <p className="text-sm text-muted-foreground">
+                  Open Setlists and tap the target icon <Target aria-hidden="true" className="inline size-4 align-text-bottom" /> next to the setlist you want to play after the horn. Create a setlist first if you don’t have one yet.
+                </p>
+              </div>
+            </div>
+            <Button asChild variant="outline" className="min-h-11">
+              <Link to="/playlists" onClick={() => setOpen(false)}>Open Setlists</Link>
+            </Button>
+          </section>
+        )}
         <section className="space-y-2 rounded-lg border bg-card p-3">
           <h3 className="text-sm font-semibold">Setlist audio</h3>
           {checking && <p role="status" className="text-sm text-muted-foreground">Checking setlists…</p>}
@@ -121,21 +139,19 @@ export default function GameDayCheck() {
           <Button variant="outline" size="sm" disabled={checking} type="button"
             onClick={checkLibrary}>Check again</Button>
         </section>
-        <section className="space-y-1 rounded-lg border bg-card p-3">
+        {dj.goalSetlistId && <section className="space-y-1 rounded-lg border bg-card p-3">
           <h3 className="text-sm font-semibold">Goal setlist</h3>
           <p className="break-words text-sm font-medium">
-            {!dj.goalSetlistId ? 'No setlist selected'
-              : goal ? goal.name
+            {goal ? goal.name
                 : setlists.isError ? 'Couldn’t check the selection'
                   : setlists.isSuccess && !setlists.isFetching ? 'Selected setlist is missing' : 'Checking selection…'}
           </p>
           <p className="text-xs text-muted-foreground">
-            {!dj.goalSetlistId ? 'Goal horn only. Choose a goal setlist in Setlists.'
-              : goal ? 'After the horn, DropBeats shuffles this setlist.'
+            {goal ? 'After the horn, DropBeats shuffles this setlist.'
                 : setlists.isError ? 'Choose Check again to retry.'
                   : setlists.isSuccess && !setlists.isFetching ? 'Choose another goal setlist in Setlists.' : ''}
           </p>
-        </section>
+        </section>}
         <section className="space-y-2 rounded-lg border bg-card p-3">
           <h3 className="text-sm font-semibold">Hotkeys</h3>
           <p className="text-sm text-muted-foreground">
