@@ -94,9 +94,22 @@ export default function GameDayCheck() {
       setOpen(next);
     }}>
       <DialogTrigger asChild>
-        <Button variant="outline" size="sm" className="min-h-10 shrink-0 px-2.5">
-          <ClipboardCheck aria-hidden="true" /> Game Day Check
-        </Button>
+        {dj.goalSetlistId ? (
+          <Button variant="outline" size="sm" className="min-h-10 shrink-0 px-2.5">
+            <ClipboardCheck aria-hidden="true" /> Game Day Check
+          </Button>
+        ) : (
+          <Button
+            variant="outline"
+            className="order-last mb-2 h-auto min-h-11 w-full justify-start whitespace-normal border-amber-500/50 bg-amber-500/10 px-3 py-2 text-left hover:bg-amber-500/20"
+          >
+            <TriangleAlert aria-hidden="true" className="shrink-0 text-amber-500" />
+            <span>
+              <strong className="font-semibold">No goal setlist selected.</strong>{' '}
+              <span className="underline underline-offset-2">Open Game Day Check to fix it.</span>
+            </span>
+          </Button>
+        )}
       </DialogTrigger>
       <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto" onKeyDown={event => event.stopPropagation()}>
         <DialogTitle className="pr-10">Game Day Check</DialogTitle>
