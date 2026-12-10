@@ -18,9 +18,9 @@ import { SONGS_KEY, PLAYLISTS_KEY, setMigrationData, setMigrationToken } from '@
 import { signIn, requestPasswordReset, verifyPasswordSetupToken, changePassword, signOut, getStoredPreviewSession, getFreshPreviewToken, getTeamSongs, getTeamPlaylists, createPrivateAudioUrl, setPreviewSession, getMyTeams, setSelectedTeamId, getSignedInUser } from '@/api/supabaseClient';
 
 // The original RinkBeats layout and pages, isolated from production Base44.
-function SupabaseHome({ canEdit }) {
+function SupabaseHome({ canEdit, canRename }) {
   const { enabled } = useSimpleMode();
-  return enabled ? <SimpleConsole /> : <Library migrationReadOnly canEdit={canEdit} />;
+  return enabled ? <SimpleConsole /> : <Library migrationReadOnly canEdit={canEdit} canRename={canRename} />;
 }
 // MemoryRouter keeps navigation within the test URL.
 function OriginalInterface() {
@@ -304,7 +304,7 @@ function OriginalInterface() {
     <Suspense fallback={<div className="p-6">Loading DropBeats…</div>}>
       <Routes>
         <Route element={<DjLayout teamName={activeTeam?.name} teamRole={teamRole} onSwitchTeam={leaveTeam} />}>
-          <Route path="/" element={<SupabaseHome canEdit={canEdit}/>}/>
+          <Route path="/" element={<SupabaseHome canEdit={canEdit} canRename={['owner', 'admin'].includes(teamRole)}/>}/>
           <Route path="/playlists" element={<Playlists migrationReadOnly canEdit={canEdit}/>}/>
           <Route path="/settings" element={<SupabaseSettings user={signedInUser} team={activeTeam} onLogout={logout}/>}/>
         </Route>

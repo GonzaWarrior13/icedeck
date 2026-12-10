@@ -1,7 +1,7 @@
 import React from 'react';
 import SongCard from './SongCard';
 
-export default function SongLibrary({ songs, loading, filtered, canUpload, currentSongId, onPlay, onAddQueue, onEdit, onDelete, onToggleQuick }) {
+export default function SongLibrary({ songs, loading, filtered, canUpload, currentSongId, onPlay, onAddQueue, onEdit, onRename, onDelete, onToggleQuick }) {
   if (loading) {
     return (
       <div className="flex flex-col gap-1.5" aria-label="Loading library">
@@ -40,6 +40,7 @@ export default function SongLibrary({ songs, loading, filtered, canUpload, curre
           onPlay={onPlay}
           onAddQueue={onAddQueue}
           onEdit={onEdit}
+          onRename={onRename}
           onDelete={onDelete}
           onToggleQuick={onToggleQuick}
         />

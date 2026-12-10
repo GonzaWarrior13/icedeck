@@ -1,8 +1,9 @@
 import { userFacingError } from '@/lib/userFacingError';
 import React, { useState, useRef } from 'react';
 import { base44 } from '@/api/base44Client';
-import { uploadTeamMp3, MAX_MP3_BYTES, SUPPORTED_AUDIO, getFreshPreviewToken } from '@/api/supabaseClient';
+import { uploadTeamMp3, MAX_MP3_BYTES, SUPPORTED_AUDIO, getFreshPreviewToken, getSelectedTeamId } from '@/api/supabaseClient';
 import { Loader2, UploadCloud } from 'lucide-react';
+import { audioDuration, optionalAudioAnalysis } from '@/lib/audioUploadMetadata';
 import { analyzeLoudness, referenceDb, volumeForDb } from '@/lib/audio';
 
 export default function SongUploader({ onUploaded, useSupabase = false, trackMetadata }) {
@@ -17,42 +18,52 @@ export default function SongUploader({ onUploaded, useSupabase = false, trackMet
     setUploading(true);
     setError('');
     if (useSupabase) {
+      const teamId = getSelectedTeamId();
+      const problems = [];
       try {
-        const token = await getFreshPreviewToken();
         for (const file of list) {
+          if (!teamId || teamId !== getSelectedTeamId()) break;
           const ext = file.name.split('.').pop().toLowerCase();
           if (!SUPPORTED_AUDIO[ext] || file.size > MAX_MP3_BYTES || !file.size) {
-            setError('Choose an MP3, M4A, MP4, WAV, or OGG file under 50 MB.');
-            return;
+            problems.push(`${file.name}: Choose a nonempty MP3, M4A, MP4, WAV, or OGG file up to 50 MB.`);
+            continue;
           }
-          setProgress(`Preparing ${file.name}…`);
-          const localUrl = URL.createObjectURL(file);
-          let duration = 0;
-          let loudness = null;
           try {
-            duration = await new Promise((resolve) => {
-              const a = new Audio();
-              const finish = (n) => { a.removeAttribute('src'); a.load(); resolve(n); };
-              a.addEventListener('loadedmetadata', () => finish(Number.isFinite(a.duration) ? a.duration : 0), { once: true });
-              a.addEventListener('error', () => finish(0), { once: true });
-              a.src = localUrl;
+            setProgress(`Preparing ${file.name}…`);
+            const localUrl = URL.createObjectURL(file);
+            let duration, loudness;
+            try {
+              [duration, loudness] = await Promise.all([
+                audioDuration(localUrl),
+                file.size <= 20 * 1024 * 1024
+                  ? optionalAudioAnalysis(() => analyzeLoudness(localUrl))
+                  : null,
+              ]);
+            } finally { URL.revokeObjectURL(localUrl); }
+
+            const token = await getFreshPreviewToken();
+            if (teamId !== getSelectedTeamId()) break;
+            setProgress(`Uploading ${file.name}…`);
+            const created = await uploadTeamMp3(token, file, {
+              title: trackMetadata?.title,
+              artist: trackMetadata?.artist,
+              duration,
+              ...(Number.isFinite(loudness) ? { loudness_db: Math.round(loudness * 10) / 10 } : {}),
             });
-            if (file.size <= 20 * 1024 * 1024) {
-              try { loudness = await analyzeLoudness(localUrl); } catch { /* optional */ }
-            }
-          } finally { URL.revokeObjectURL(localUrl); }
-          setProgress(`Uploading ${file.name}…`);
-          const created = await uploadTeamMp3(token, file, {
-            title: trackMetadata?.title,
-            artist: trackMetadata?.artist,
-            duration,
-            ...(Number.isFinite(loudness) ? { loudness_db: Math.round(loudness * 10) / 10 } : {}),
-          });
-          onUploaded?.(created);
+            if (teamId !== getSelectedTeamId()) break;
+            onUploaded?.(created);
+          } catch (err) {
+            const message = userFacingError(err, err.code === 'audio_upload_incomplete'
+              ? 'The track was added, but its audio may be missing. Check the library before uploading it again.'
+              : 'Couldn’t upload this track. Check the file and your connection, then try again.');
+            problems.push(`${file.name}: ${message}`);
+            if ([401, 403].includes(err.status)) break;
+          }
         }
-      } catch (err) { setError(userFacingError(err, err.code === 'audio_upload_incomplete'
-          ? 'The track was added, but its audio may be missing. Check the library before uploading it again.'
-          : 'Couldn’t upload this track. Check the file and your connection, then try again.')); }
+        if (problems.length) {
+          setError(problems[0] + (problems.length > 1 ? ` (${problems.length} files had problems.)` : ''));
+        }
+      }
       finally {
         setUploading(false);
         setProgress('');

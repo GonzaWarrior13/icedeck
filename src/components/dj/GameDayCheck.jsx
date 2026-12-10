@@ -94,7 +94,7 @@ export default function GameDayCheck() {
       setOpen(next);
     }}>
       <DialogTrigger asChild>
-        {dj.goalSetlistId ? (
+        {(dj.goalSetlistId || ['pending', 'off'].includes(dj.goalSetlistSource)) ? (
           <Button variant="outline" size="sm" className="min-h-10 shrink-0 px-2.5">
             <ClipboardCheck aria-hidden="true" /> Game Day Check
           </Button>
@@ -114,12 +114,17 @@ export default function GameDayCheck() {
       <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto" onKeyDown={event => event.stopPropagation()}>
         <DialogTitle className="pr-10">Game Day Check</DialogTitle>
         <DialogDescription>Check your music and speakers before warmups.</DialogDescription>
-        {!dj.goalSetlistId && (
+        {!dj.goalSetlistId && dj.goalSetlistSource !== 'pending' && (
           <section className="space-y-3 rounded-lg border border-amber-500/50 bg-amber-500/10 p-4">
             <div role="alert" className="flex items-start gap-3">
               <TriangleAlert aria-hidden="true" className="mt-0.5 size-6 shrink-0 text-amber-500" />
               <div className="space-y-1">
-                <h3 className="text-lg font-semibold">No goal setlist selected</h3>
+                <h3 className="text-lg font-semibold">
+                  {dj.goalSetlistSource === 'ambiguous' ? 'Pick a goal setlist' : dj.goalSetlistSource === 'off' ? 'Goal songs are off' : 'No goal setlist selected'}
+                </h3>
+                {dj.goalSetlistSource === 'ambiguous' && (
+                  <p className="text-sm">More than one setlist looks like a match: {dj.goalSetlistCandidates.map(candidate => candidate.name).join(', ')}.</p>
+                )}
                 <p className="text-sm">Only the goal horn will play when you press Goal.</p>
                 <p className="text-sm text-muted-foreground">
                   Open Setlists and tap the target icon <Target aria-hidden="true" className="inline size-4 align-text-bottom" /> next to the setlist you want to play after the horn. Create a setlist first if you don’t have one yet.
@@ -160,7 +165,9 @@ export default function GameDayCheck() {
                   : setlists.isSuccess && !setlists.isFetching ? 'Selected setlist is missing' : 'Checking selection…'}
           </p>
           <p className="text-xs text-muted-foreground">
-            {goal ? 'After the horn, DropBeats shuffles this setlist.'
+            {goal ? dj.goalSetlistSource === 'automatic'
+              ? 'Selected automatically by name. Change it in Setlists. After the horn, DropBeats shuffles this setlist.'
+              : 'After the horn, DropBeats shuffles this setlist.'
                 : setlists.isError ? 'Choose Check again to retry.'
                   : setlists.isSuccess && !setlists.isFetching ? 'Choose another goal setlist in Setlists.' : ''}
           </p>

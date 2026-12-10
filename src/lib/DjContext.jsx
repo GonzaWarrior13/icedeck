@@ -2,6 +2,7 @@ import React, { createContext, useContext, useRef, useState, useEffect, useCallb
 import { useQueryClient } from '@tanstack/react-query';
 import { base44 } from '@/api/base44Client';
 import { createPrivateAudioUrl, getFreshPreviewToken, getSelectedTeamId, recordTeamSongPlay } from '@/api/supabaseClient';
+import { resolveGoalSetlist } from './goalSetlist.js';
 import { PLAYLISTS_KEY, usePlaylists, useSongs, getMigrationSongs, getMigrationPlaylists } from '@/hooks/useDjData';
 
 const isSupabasePreview = import.meta.env.VITE_ICEDECK_STANDALONE === 'true' || (typeof window !== 'undefined' && ['/supabase-dj','/supabase-original'].includes(window.location.pathname));
@@ -28,7 +29,7 @@ export const useDj = () => useContext(DjContext);
 
 export function DjProvider({ children }) {
   const queryClient = useQueryClient();
-  const { data: livePlaylists = [] } = usePlaylists();
+  const { data: livePlaylists = [], isSuccess: goalPlaylistsReady } = usePlaylists();
   const { data: liveSongs = [] } = useSongs();
   const audioRef = useRef(null);
   if (typeof Audio !== 'undefined' && !audioRef.current) {
@@ -80,7 +81,7 @@ export function DjProvider({ children }) {
   const [masterVolume, setMasterVolumeState] = useState(1);
   const [isFading, setIsFading] = useState(false);
   const [goalPlaying, setGoalPlaying] = useState(false);
-  const [goalSetlistId, setGoalSetlistIdState] = useState(() => {
+  const [goalPreference, setGoalPreference] = useState(() => {
     try {
       const scoped = localStorage.getItem(teamPrefKey('dj_goalSetlistId'));
       if (scoped) return scoped;
@@ -96,9 +97,13 @@ export function DjProvider({ children }) {
       return null;
     } catch { return null; }
   });
+  const { id: goalSetlistId, source: goalSetlistSource, candidates: goalSetlistCandidates } =
+    resolveGoalSetlist(goalPreference, livePlaylists, goalPlaylistsReady);
   const setGoalSetlist = useCallback((id) => {
-    setGoalSetlistIdState(id);
-    try { if (id) localStorage.setItem(teamPrefKey('dj_goalSetlistId'), id); else localStorage.removeItem(teamPrefKey('dj_goalSetlistId')); } catch {}
+    // A user toggling off a suggested target expects the horn only.
+    const preference = id ?? 'off';
+    setGoalPreference(preference);
+    try { localStorage.setItem(teamPrefKey('dj_goalSetlistId'), preference); } catch {}
   }, []);
 
   const queueRef = useRef([]);
@@ -593,7 +598,7 @@ export function DjProvider({ children }) {
 
   const value = {
     queue, currentIndex, currentSong, isPlaying, currentTime, duration, playbackError,
-    masterVolume, isFading, audio, goalPlaying, goalSetlistId, setGoalSetlist, refreshHotkeys,
+    masterVolume, isFading, audio, goalPlaying, goalSetlistId, goalSetlistSource, goalSetlistCandidates, setGoalSetlist, refreshHotkeys,
     play, pause, next, prev, seek, setMasterVolume, fadeOut, triggerGoal, stopGoal,
     addToQueue, addManyToQueue, removeFromQueue, reorderQueue, clearQueue, playNow, playQueueFrom, playSetlist,
   };

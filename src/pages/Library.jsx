@@ -15,11 +15,12 @@ import QuickAccess from '@/components/dj/QuickAccess';
 import NormalizeButton from '@/components/dj/NormalizeButton';
 import PullToRefresh from '@/components/dj/PullToRefresh';
 import ConfirmDialog from '@/components/dj/ConfirmDialog';
+import RenameTrackDialog from '@/components/dj/RenameTrackDialog';
 
 // The waveform editor is heavy: it only loads when a track is opened for cueing.
 const StartPointEditor = lazy(() => import('@/components/dj/StartPointEditor'));
 
-export default function Library({ migrationReadOnly = false, canEdit = true }) {
+export default function Library({ migrationReadOnly = false, canEdit = true, canRename = false }) {
   const allowEdits = !migrationReadOnly || canEdit;
   const dj = useDj();
   const queryClient = useQueryClient();
@@ -27,6 +28,7 @@ export default function Library({ migrationReadOnly = false, canEdit = true }) {
   const [filter, setFilter] = useState('');
   const [activeTag, setActiveTag] = useState('All');
   const [editorSong, setEditorSong] = useState(null);
+  const [renameSong, setRenameSong] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteError, setDeleteError] = useState('');
@@ -160,6 +162,7 @@ export default function Library({ migrationReadOnly = false, canEdit = true }) {
               onPlay={dj.playNow}
               onAddQueue={dj.addToQueue}
               onEdit={allowEdits ? setEditorSong : undefined}
+              onRename={migrationReadOnly && canRename ? setRenameSong : undefined}
               onDelete={allowEdits ? handleDelete : undefined}
               onToggleQuick={allowEdits ? (s) => toggleTag(s, 'quick') : undefined}
             />}
@@ -183,6 +186,13 @@ export default function Library({ migrationReadOnly = false, canEdit = true }) {
             onSave={handleUpdated}
           />
         </Suspense>
+      )}
+
+      {migrationReadOnly && canRename && renameSong && (
+        <RenameTrackDialog song={renameSong} onClose={() => setRenameSong(null)} onSaved={updated => {
+          handleUpdated(updated);
+          setRenameSong(null);
+        }} />
       )}
 
       <ConfirmDialog
