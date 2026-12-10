@@ -378,6 +378,10 @@ export async function copyPlusSetlist(teamId, setlistId) {
   return plusSetlistRequest('copy_plus_setlist', teamId, { p_setlist_id: setlistId });
 }
 
+export async function getPlusSetlistCatalogAudio(teamId, setlistId) {
+  return plusSetlistRequest('get_plus_setlist_catalog_audio', teamId, { p_setlist_id: setlistId });
+}
+
 async function plusSetlistRequest(rpc, teamId, params) {
   const token = await getFreshPreviewToken();
   if (teamId !== getSelectedTeamId()) throw new Error('Your active team changed.');
@@ -396,8 +400,8 @@ export async function copySharedLibrarySetlists(teamId) {
   });
 }
 
-export async function copySharedTeamSong(song) {
-  const teamId = getSelectedTeamId();
+export async function copySharedTeamSong(song, teamId = getSelectedTeamId()) {
+  if (getSelectedTeamId() !== teamId) throw new Error('Your active team changed.');
   const token = await getFreshPreviewToken();
   const sourceUrl = await createPrivateAudioUrl(song.storage_path, token, 120);
   const response = await fetch(sourceUrl);
@@ -438,16 +442,32 @@ export async function getFreshPreviewToken() {
   return previewSession.access_token;
 }
 
+export async function listTeamSongIds(teamId) {
+  const token = await getFreshPreviewToken();
+  const ids = [];
+  for (;;) {
+    if (teamId !== getSelectedTeamId()) throw new Error('Your active team changed.');
+    const query = new URLSearchParams({
+      select: 'id', team_id: `eq.${teamId}`, scope: 'eq.team', order: 'id.asc', limit: '250',
+    });
+    if (ids.length) query.set('id', 'gt.' + ids.at(-1));
+    const batch = await request(`/rest/v1/songs?${query}`, token);
+    if (!batch.length) return ids;
+    ids.push(...batch.map(song => song.id));
+  }
+}
+
 /**
  * Delete a team song from the database (playlist_items cascade automatically)
  * then clean up the associated private MP3 through the Storage API.
  * Database deletion happens first, so a failed file cleanup cannot leave a
  * playable library entry pointing to a missing object.
  */
-export async function deleteTeamSong(id) {
-  const teamId = getSelectedTeamId();
+export async function deleteTeamSong(id, teamId = getSelectedTeamId()) {
+  if (teamId !== getSelectedTeamId()) throw new Error('Your active team changed.');
   if (!teamId || !id) throw new Error('Missing team or song ID');
   const token = await getFreshPreviewToken();
+  if (teamId !== getSelectedTeamId()) throw new Error('Your active team changed.');
   const query = new URLSearchParams({
     id: `eq.${id}`,
     team_id: `eq.${teamId}`,

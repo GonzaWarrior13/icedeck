@@ -1,7 +1,7 @@
 import { userFacingError } from '@/lib/userFacingError';
-import React, { useState, useCallback, lazy, Suspense } from 'react';
+import React, { useState, useCallback, useRef, lazy, Suspense } from 'react';
 import { base44 } from '@/api/base44Client';
-import { deleteTeamSong, getFreshPreviewToken, updateTeamSong } from '@/api/supabaseClient';
+import { deleteTeamSong, getFreshPreviewToken, getSelectedTeamId, listTeamSongIds, updateTeamSong } from '@/api/supabaseClient';
 import { useQueryClient } from '@tanstack/react-query';
 import { useDj } from '@/lib/DjContext';
 import { SONGS_KEY, PLAYLISTS_KEY, useSongs, updateMigrationSong, addMigrationSong, removeMigrationSong } from '@/hooks/useDjData';
@@ -14,12 +14,13 @@ import TagFilter from '@/components/dj/TagFilter';
 import QuickAccess from '@/components/dj/QuickAccess';
 import NormalizeButton from '@/components/dj/NormalizeButton';
 import PullToRefresh from '@/components/dj/PullToRefresh';
+import { Button } from '@/components/ui/button';
 import ConfirmDialog from '@/components/dj/ConfirmDialog';
 
 // The waveform editor is heavy: it only loads when a track is opened for cueing.
 const StartPointEditor = lazy(() => import('@/components/dj/StartPointEditor'));
 
-export default function Library({ migrationReadOnly = false, canEdit = true }) {
+export default function Library({ migrationReadOnly = false, canEdit = true, canClearLibrary = false }) {
   const allowEdits = !migrationReadOnly || canEdit;
   const dj = useDj();
   const queryClient = useQueryClient();
@@ -30,6 +31,63 @@ export default function Library({ migrationReadOnly = false, canEdit = true }) {
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteError, setDeleteError] = useState('');
+
+  const [clearTeam, setClearTeam] = useState(null);
+  const [clearBusy, setClearBusy] = useState(false);
+  const [clearStatus, setClearStatus] = useState('');
+  const clearLock = useRef(false);
+
+  async function clearLibrary() {
+    const teamId = clearTeam;
+    if (!canClearLibrary || !teamId || clearLock.current) return;
+    clearLock.current = true;
+    setClearTeam(null);
+    setClearBusy(true);
+    setDeleteError('');
+    setClearStatus('Checking team library…');
+    let removed = 0;
+    let failed = 0;
+    let cleanup = 0;
+    try {
+      const ids = await listTeamSongIds(teamId);
+      if (getSelectedTeamId() !== teamId) return;
+      dj.stopGoal(0);
+      dj.clearQueue();
+      for (const [index, id] of ids.entries()) {
+        if (getSelectedTeamId() !== teamId) return;
+        setClearStatus(`Clearing library · ${index + 1} of ${ids.length}`);
+        try {
+          const result = await deleteTeamSong(id, teamId);
+          removed++;
+          if (result.cleanupError) cleanup++;
+        } catch {
+          failed++;
+        }
+        if (getSelectedTeamId() !== teamId) return;
+      }
+      setClearStatus(
+        `${removed} tracks removed.` +
+        (failed ? ` ${failed} could not be removed. You can retry the remaining tracks.` : '') +
+        (cleanup ? ` ${cleanup} audio files need storage cleanup.` : ''),
+      );
+    } catch (error) {
+      if (getSelectedTeamId() === teamId) {
+        setClearStatus('');
+        setDeleteError(userFacingError(error, 'Could not clear the library. Try again.'));
+      }
+    } finally {
+      clearLock.current = false;
+      if (getSelectedTeamId() === teamId) {
+        setClearBusy(false);
+        dj.refreshHotkeys();
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: SONGS_KEY }),
+          queryClient.invalidateQueries({ queryKey: PLAYLISTS_KEY }),
+          queryClient.invalidateQueries({ queryKey: ['plus-setlists', teamId] }),
+        ]);
+      }
+    }
+  }
 
   const refresh = useCallback(() => refetch(), [refetch]);
 
@@ -131,13 +189,18 @@ export default function Library({ migrationReadOnly = false, canEdit = true }) {
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {migrationReadOnly && (
-              <SharedTeamLibrary canEdit={allowEdits} teamSongs={songs} />
+              <SharedTeamLibrary canEdit={allowEdits && !clearBusy} teamSongs={songs} />
             )}
-            {allowEdits && <SongUploader onUploaded={handleUploaded} useSupabase={migrationReadOnly} />}
-            {allowEdits && <NormalizeButton useSupabase={migrationReadOnly} />}
+            {allowEdits && !clearBusy && <SongUploader onUploaded={handleUploaded} useSupabase={migrationReadOnly} />}
+            {allowEdits && !clearBusy && <NormalizeButton useSupabase={migrationReadOnly} />}
+            {canClearLibrary && (
+              <Button type="button" variant="outline" className="text-destructive" disabled={clearBusy || deleteBusy || loading}
+                onClick={() => setClearTeam(getSelectedTeamId())}>Clear library</Button>
+            )}
           </div>
         </header>
 
+        {clearStatus && <p role="status" className="text-sm">{clearStatus}</p>}
         {deleteError && <p role="alert" className="text-sm text-destructive">{deleteError}</p>}
         <QuickAccess songs={quickSongs} onPlay={dj.playNow} />
 
@@ -160,7 +223,7 @@ export default function Library({ migrationReadOnly = false, canEdit = true }) {
               onPlay={dj.playNow}
               onAddQueue={dj.addToQueue}
               onEdit={allowEdits ? setEditorSong : undefined}
-              onDelete={allowEdits ? handleDelete : undefined}
+              onDelete={allowEdits && !clearBusy ? handleDelete : undefined}
               onToggleQuick={allowEdits ? (s) => toggleTag(s, 'quick') : undefined}
             />}
           </section>
@@ -185,6 +248,14 @@ export default function Library({ migrationReadOnly = false, canEdit = true }) {
         </Suspense>
       )}
 
+      <ConfirmDialog
+        open={!!clearTeam}
+        title="Clear this team’s library?"
+        description="This permanently removes every track and its audio from this team. It also removes those tracks from your setlists."
+        confirmLabel="Delete all tracks"
+        onCancel={() => setClearTeam(null)}
+        onConfirm={clearLibrary}
+      />
       <ConfirmDialog
         open={!!deleteTarget}
         title="Delete track?"

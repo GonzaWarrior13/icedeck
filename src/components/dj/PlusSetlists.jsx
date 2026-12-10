@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { copyPlusSetlist, getFreshPreviewToken, getSelectedTeamId, listPlusSetlists, MAX_MP3_BYTES, uploadTeamMp3 } from '@/api/supabaseClient';
+import { copyPlusSetlist, copySharedTeamSong, getFreshPreviewToken, getPlusSetlistCatalogAudio, getSelectedTeamId, listPlusSetlists, MAX_MP3_BYTES, uploadTeamMp3 } from '@/api/supabaseClient';
 import { Button } from '@/components/ui/button';
 import { addMigrationSong, PLAYLISTS_KEY, SONGS_KEY } from '@/hooks/useDjData';
 import { findSetlistMatches, readMp3Duration, readSetlistAudio } from '@/lib/plusSetlistAudio';
@@ -16,6 +16,14 @@ export default function PlusSetlists({ teamId }) {
   const setlist = query.data?.find(({ id }) => id === selectedId);
   const tracks = [...new Map((setlist?.tracks ?? []).map(track => [track.id, track])).values()];
   const missing = tracks.filter(track => !track.ready);
+  const catalog = useQuery({
+    queryKey: ['plus-setlist-catalog', teamId, selectedId],
+    queryFn: () => getPlusSetlistCatalogAudio(teamId, selectedId),
+    enabled: Boolean(setlist && !setlist.installed && missing.length),
+    retry: false,
+  });
+  const catalogTracks = new Map((catalog.data ?? []).map(track => [track.id, track]));
+  const catalogCount = missing.filter(track => catalogTracks.has(track.id)).length;
   const [files, setFiles] = useState([]);
   const [matches, setMatches] = useState({});
   const [working, setWorking] = useState(false);
@@ -39,7 +47,7 @@ export default function PlusSetlists({ teamId }) {
       const entries = await readSetlistAudio(input, MAX_MP3_BYTES);
       checkTeam();
       setFiles(entries);
-      setMatches(findSetlistMatches(missing.filter(track => track.importable), entries));
+      setMatches(findSetlistMatches(missing.filter(track => track.importable && !catalogTracks.has(track.id)), entries));
       setMessage('Review the matches and choose the recording for any unmatched track.');
     } catch (error) {
       setMessage(userFacingError(error, 'Could not read this ZIP or MP3.'));
@@ -49,30 +57,39 @@ export default function PlusSetlists({ teamId }) {
     }
   }
 
-  async function importAudio() {
+  async function uploadMatchedFile(track, file) {
+    const duration = await readMp3Duration(file);
+    const start = Number(track.start_point ?? 0);
+    if (!Number.isFinite(start) || start < 0 || start >= duration ||
+        (track.duration > 0 && Math.abs(duration - track.duration) > 3)) {
+      throw new Error('This recording has a different length. Choose the version used for the setlist.');
+    }
+    const token = await getFreshPreviewToken();
+    checkTeam();
+    return uploadTeamMp3(token, file, {
+      title: track.title, artist: track.artist, duration,
+      start_point: start, shared_source_song_id: track.id,
+    });
+  }
+
+  async function importAudio(fromCatalog = false) {
     if (lock.current || !setlist) return;
     lock.current = true;
     setWorking(true);
     const failures = [];
     try {
       checkTeam();
+      const approved = fromCatalog
+        ? new Map((await getPlusSetlistCatalogAudio(teamId, setlist.id)).map(track => [track.id, track]))
+        : null;
       for (const track of missing) {
+        checkTeam();
         const entry = files[matches[track.id]];
-        if (!entry || !track.importable) continue;
+        const supplied = approved?.get(track.id);
+        if (fromCatalog ? !supplied : !entry || !track.importable) continue;
         setMessage('Adding ' + track.title + '…');
         try {
-          const duration = await readMp3Duration(entry.file);
-          const start = Number(track.start_point ?? 0);
-          if (!Number.isFinite(start) || start < 0 || start >= duration ||
-              (track.duration > 0 && Math.abs(duration - track.duration) > 3)) {
-            throw new Error('This recording has a different length. Choose the version used for the setlist.');
-          }
-          const token = await getFreshPreviewToken();
-          checkTeam();
-          const song = await uploadTeamMp3(token, entry.file, {
-            title: track.title, artist: track.artist, duration,
-            start_point: start, shared_source_song_id: track.id,
-          });
+          const song = supplied ? await copySharedTeamSong(supplied, teamId) : await uploadMatchedFile(track, entry.file);
           checkTeam();
           addMigrationSong(song);
           client.setQueryData(SONGS_KEY, (songs = []) => [song, ...songs.filter(item => item.id !== song.id)]);
@@ -117,14 +134,20 @@ export default function PlusSetlists({ teamId }) {
       {setlist?.installed && <p className="text-sm">This setlist is in your team library.</p>}
       {setlist && !setlist.installed && (
         <>
-          {missing.length > 0 && <>
+          {catalog.isFetching && missing.length > 0 && <p role="status" className="text-sm">Checking catalog audio…</p>}
+          {catalogCount > 0 && (
+            <Button type="button" disabled={working} onClick={() => importAudio(true)}>
+              {catalogCount === missing.length ? 'Add setlist with audio' : 'Add available catalog audio'}
+            </Button>
+          )}
+          {missing.length > catalogCount && !catalog.isPending && <>
             <PlusAudioWarning />
             <label className="block text-sm font-semibold">
               Upload ZIP or MP3
               <input className="mt-1 block w-full text-sm" type="file" accept=".zip,.mp3" disabled={working} onChange={chooseAudio} />
             </label>
             <ul className="space-y-2 text-sm" aria-label="Tracks still needed">
-              {missing.map(track => (
+              {missing.filter(track => !catalogTracks.has(track.id)).map(track => (
                 <li key={track.id} className="rounded-md border p-2">
                   <span className="font-medium">{track.title}</span>{track.artist && <span> · {track.artist}</span>}
                   {!track.importable ? <p className="text-muted-foreground">This track is unavailable in the source setlist.</p>
@@ -148,10 +171,12 @@ export default function PlusSetlists({ teamId }) {
               ))}
             </ul>
           </>}
-          <Button type="button" disabled={working || (missing.length > 0 && !missing.some(track => track.importable && files[matches[track.id]]))}
-            onClick={importAudio}>
-            {missing.length ? 'Add selected audio' : 'Add setlist'}
-          </Button>
+          {(!missing.length || (files.length > 0 && catalogCount < missing.length)) && (
+            <Button type="button" disabled={working || (missing.length > 0 && !missing.some(track => track.importable && files[matches[track.id]]))}
+              onClick={() => importAudio()}>
+              {missing.length ? 'Add selected audio' : 'Add setlist'}
+            </Button>
+          )}
         </>
       )}
       {message && <p role="status" className="whitespace-pre-line break-words text-sm">{message}</p>}
