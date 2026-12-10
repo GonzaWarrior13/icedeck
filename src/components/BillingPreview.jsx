@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import PlusAudioWarning from '@/components/dj/PlusAudioWarning';
 import { Button } from '@/components/ui/button';
 import { FREE_SHARED_TRACK_LIMIT, readBillingDemoPlan, writeBillingDemoPlan } from '@/lib/billingDemo';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -26,13 +27,14 @@ export default function BillingPreview({ teamId, onPlanChange }) {
     <section className="space-y-4 border-t border-border pt-8" aria-labelledby="billing-preview-heading">
       <div className="space-y-1">
         <h2 id="billing-preview-heading" className="section-label">Billing preview</h2>
-        <p className="text-sm text-muted-foreground">Try unlocking more shared tracks with a simulated payment. No money is charged.</p>
+        <p className="text-sm text-muted-foreground">Try Plus setlists with a simulated payment. No money is charged.</p>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-card p-3 text-sm">
         <p>Demo plan <strong className="ml-1">{activePlan ? plans[activePlan].name : 'Free'}</strong></p>
         {activePlan && <Button type="button" variant="ghost" onClick={() => savePlan(null)}>Reset demo</Button>}
       </div>
-      <p className="text-sm text-muted-foreground">Free includes up to {FREE_SHARED_TRACK_LIMIT} tracks from the shared library. Plus removes that limit in this demo.</p>
+      <p className="text-sm text-muted-foreground">Free includes up to {FREE_SHARED_TRACK_LIMIT} tracks from the shared library. Plus adds curated setlists with saved song start points.</p>
+      <PlusAudioWarning />
       <div className="grid gap-3 sm:grid-cols-2">
         {Object.entries(plans).map(([id, plan]) => (
           <div key={id} className="space-y-3 rounded-lg border bg-card p-4">
@@ -55,6 +57,7 @@ export default function BillingPreview({ teamId, onPlanChange }) {
               <DialogTitle>Simulated checkout</DialogTitle>
               <DialogDescription>{pending.name} at {pending.price} per {pending.period}. You don’t need to enter payment details.</DialogDescription>
             </DialogHeader>
+            <PlusAudioWarning />
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setSelection(null)}>Cancel</Button>
               <Button type="button" onClick={() => savePlan(selection)}>Simulate payment</Button>

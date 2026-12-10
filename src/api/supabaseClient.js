@@ -370,6 +370,23 @@ export async function getSharedLibraryBundle() {
   return request('/rest/v1/rpc/get_shared_library_bundle', await getFreshPreviewToken());
 }
 
+export async function listPlusSetlists(teamId) {
+  return plusSetlistRequest('list_plus_setlists', teamId);
+}
+
+export async function copyPlusSetlist(teamId, setlistId) {
+  return plusSetlistRequest('copy_plus_setlist', teamId, { p_setlist_id: setlistId });
+}
+
+async function plusSetlistRequest(rpc, teamId, params) {
+  const token = await getFreshPreviewToken();
+  if (teamId !== getSelectedTeamId()) throw new Error('Your active team changed.');
+  return request('/rest/v1/rpc/' + rpc, token, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ p_team_id: teamId, ...params }),
+  });
+}
+
 export async function copySharedLibrarySetlists(teamId) {
   const token = await getFreshPreviewToken();
   if (teamId !== getSelectedTeamId()) throw new Error('Your active team changed.');
