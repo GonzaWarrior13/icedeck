@@ -4,7 +4,6 @@ import { Disc3, Library, ListMusic, Settings as SettingsIcon } from 'lucide-reac
 import { DjProvider } from '@/lib/DjContext';
 import { useSimpleMode } from '@/lib/simpleMode';
 import MobileTabBar from './MobileTabBar';
-import BrandMark from './BrandMark';
 import PageTransition from './PageTransition';
 import GameDayCheck from './GameDayCheck';
 
@@ -51,8 +50,12 @@ export default function DjLayout({ teamName, teamRole, onSwitchTeam } = {}) {
     <DjProvider>
       <div className={`${simpleMode ? 'simple-shell' : 'app-shell-height'} bg-background text-foreground flex flex-col md:flex-row overflow-hidden`}>
         <aside className="shrink-0 md:w-[212px] md:h-full border-b md:border-b-0 md:border-r border-border bg-card flex md:flex-col items-center md:items-stretch px-4 md:px-5 pt-[calc(0.75rem+env(safe-area-inset-top))] pb-2.5 md:py-7 gap-3 md:gap-0">
-          <Link to="/" className="no-select md:mb-8" aria-label="DropBeats home">
-            <BrandMark />
+          <Link
+            to="/"
+            aria-label="DropBeats home"
+            className="no-select inline-flex min-h-11 shrink-0 items-center self-start whitespace-nowrap rounded-sm font-display text-[22px] font-semibold leading-none tracking-tight text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary md:mb-6 md:text-[26px]"
+          >
+            DropBeats
           </Link>
 
           <nav
